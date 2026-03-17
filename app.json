@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "JU Connect",
+    "slug": "announcement",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "announcement",
+    "userInterfaceStyle": "automatic",
+    "permissions": [
+      "camera",
+      "mediaLibrary"
+    ],
+    "splash": {
+      "image": "./assets/images/splash.png",
+      "resizeMode": "cover",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.amidiamond.announcement"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "package": "com.amidiamond.announcement"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "84f0c429-f638-4988-a367-4277977a6c5d"
+      }
+    },
+    "owner": "amidiamond"
+  }
+}
