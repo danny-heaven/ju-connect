@@ -426,5 +426,5 @@ const styles = StyleSheet.create({
   detailContent: { fontSize: 16, color: COLORS.textMain, lineHeight: 26, marginTop: 20 },
   authorCard: { marginTop: 30, padding: 20, backgroundColor: COLORS.bgLight, borderRadius: 12 },
   authorLabel: { fontSize: 10, color: COLORS.textMuted, fontWeight: 'bold', letterSpacing: 1 },
-  authorNameLarge: { fontSize: 18, fontWeight: '800', color: COLORS.juBlue, marginTop: 4 }
+  authorNameLarge: { fontSize: 18, fontWeight: '800', color: COLORS.juBlue, marginTop: 4 }    
 });
