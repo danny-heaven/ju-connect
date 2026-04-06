@@ -17,8 +17,7 @@ const { width, height } = Dimensions.get('window');
 const COLORS = {
   juBlue: '#094697',
   juGreen: '#094697',
-  juOrange: '#094697', // Note: You have this mapped to green in the original, keeping it intact but you might want to change the hex if you want true orange!
-  vibrantBlue: '#0794EC',
+  juOrange: '#094697', 
   vibrantGreen: '#094697',
   bgLight: '#F0F4F8', // Slightly cooler background to make white cards pop more
   white: '#FFFFFF',
