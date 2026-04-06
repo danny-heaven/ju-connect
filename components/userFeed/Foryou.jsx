@@ -95,7 +95,7 @@ const ForYou = () => {
   const handlePostChange = async (payload, currentUserId) => {
     const { data: profileData } = await supabase
       .from('profiles')
-      .select('id, full_name, avatar_url')
+      .select('id, staff_name, avatar_url')
       .eq('id', payload.new?.owner || payload.old?.owner)
       .single();
 
@@ -103,7 +103,7 @@ const ForYou = () => {
       case 'INSERT':
         const newPost = {
           ...payload.new,
-          full_name: profileData?.full_name || 'Anonymous',
+          staff_name: profileData?.staff_name || 'Anonymous',
           avatar_url: profileData?.avatar_url || 'https://plabsphere.com/images/default_avatar.jpg',
         };
         setPosts(prev => [newPost, ...prev].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)));
@@ -112,7 +112,7 @@ const ForYou = () => {
         setPosts(prev => prev.map(post => 
           post.id === payload.new.id ? { 
             ...payload.new, 
-            full_name: profileData?.full_name || post.full_name,
+            staff_name: profileData?.staff_name || post.staff_name,
             avatar_url: profileData?.avatar_url || post.avatar_url,
           } : post
         ));
@@ -160,7 +160,7 @@ const ForYou = () => {
     const ownerIds = [...new Set(postsData.map(post => post.owner))];
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, full_name, avatar_url')
+      .select('id, staff_name, avatar_url')
       .in('id', ownerIds);
     
     if (profilesError) throw profilesError;
@@ -172,7 +172,7 @@ const ForYou = () => {
       const profile = profilesData.find(p => p.id === post.owner) || {};
       return {
         ...post,
-        full_name: profile.full_name || 'Anonymous',
+        staff_name: profile.staff_name || 'Anonymous',
         avatar_url: profile.avatar_url || 'https://plabsphere.com/images/default_avatar.jpg',
       };
     });
@@ -225,7 +225,7 @@ const ForYou = () => {
             <View style={styles.userInfoText}>
              
                 <TouchableOpacity>
-                  <Text style={styles.userName}>{item.full_name}</Text>
+                  <Text style={styles.userName}>{item.staff_name}</Text>
                 </TouchableOpacity>
               
               <Text style={styles.timeStamp}>{moment(item.created_at).fromNow()}</Text>

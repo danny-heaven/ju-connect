@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Text, View, TouchableOpacity, StyleSheet, Dimensions, 
   StatusBar, FlatList, Image, RefreshControl, 
@@ -27,6 +27,22 @@ const COLORS = {
   textMuted: '#64748B'
 };
 
+// --- COLLEGES LIST ---
+const collegesList = [
+  'College of Agriculture and Veterinary Medicine',
+  'College of Business & Economics',
+  'College of Education and Behavioral Science',
+  'College of Law and Governance',
+  'College of Natural Sciences',
+  'College of Social Sciences and Humanities',
+  'Jimma Institute of Technology',
+  'Institute of Health',
+  'Sport Academy',
+  'Agaro Campus',
+];
+
+const PAGE_SIZE = 10;
+
 // --- COMPONENTS ---
 
 const CategoryBadge = ({ category }) => {
@@ -46,6 +62,74 @@ const CategoryBadge = ({ category }) => {
   );
 };
 
+const AnimatedFeedLoader = () => {
+  const loaderValues = useRef([
+    new Animated.Value(0),
+    new Animated.Value(0),
+    new Animated.Value(0),
+  ]).current;
+
+  useEffect(() => {
+    const animations = loaderValues.map((animatedValue, index) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(index * 180),
+          Animated.timing(animatedValue, {
+            toValue: 1,
+            duration: 600,
+            useNativeDriver: true,
+          }),
+          Animated.timing(animatedValue, {
+            toValue: 0,
+            duration: 600,
+            useNativeDriver: true,
+          }),
+          Animated.delay(120),
+        ])
+      )
+    );
+
+    animations.forEach(animation => animation.start());
+    return () => animations.forEach(animation => animation.stop());
+  }, [loaderValues]);
+
+  return (
+    <View style={styles.loaderWrapper}>
+      <View style={styles.loaderCircles}>
+        {loaderValues.map((animatedValue, index) => (
+          <Animated.View
+            key={index}
+            style={[
+              styles.loaderDot,
+              {
+                opacity: animatedValue.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.35, 1],
+                }),
+                transform: [
+                  {
+                    translateY: animatedValue.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0, -16],
+                    }),
+                  },
+                  {
+                    scale: animatedValue.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [1, 1.24],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ))}
+      </View>
+      <Text style={styles.loadingTitle}>Fetching the latest announcements...</Text>
+    </View>
+  );
+};
+
 const ImageCarousel = ({ item, onImagePress }) => {
   // Collect all valid images from the schema
   const images = [
@@ -57,6 +141,32 @@ const ImageCarousel = ({ item, onImagePress }) => {
   ].filter(url => url !== null && url !== '');
 
   const [activeIndex, setActiveIndex] = useState(0);
+  const [imageSizes, setImageSizes] = useState({});
+
+  useEffect(() => {
+    const missingImages = images.filter(uri => !imageSizes[uri]);
+    if (missingImages.length === 0) return;
+
+    missingImages.forEach((uri) => {
+      Image.getSize(uri, (imgWidth, imgHeight) => {
+        setImageSizes(prev => ({
+          ...prev,
+          [uri]: {
+            width: imgWidth,
+            height: imgHeight,
+          }
+        }));
+      }, () => {
+        setImageSizes(prev => ({
+          ...prev,
+          [uri]: {
+            width: width - 70,
+            height: 200,
+          }
+        }));
+      });
+    });
+  }, [images, imageSizes]);
 
   if (images.length === 0) return null;
 
@@ -71,18 +181,28 @@ const ImageCarousel = ({ item, onImagePress }) => {
           const index = Math.round(e.nativeEvent.contentOffset.x / (width - 40));
           setActiveIndex(index);
         }}
-        renderItem={({ item: uri }) => (
-          <TouchableOpacity 
-            activeOpacity={0.9} 
-            onPress={() => onImagePress(uri)}
-            style={styles.carouselItem}
-          >
-            <Image source={{ uri }} style={styles.carouselImage} resizeMode="cover" />
-            <View style={styles.imgCounter}>
-              <Text style={styles.counterText}>{activeIndex + 1} / {images.length}</Text>
-            </View>
-          </TouchableOpacity>
-        )}
+        renderItem={({ item: uri }) => {
+          const size = imageSizes[uri];
+          const imageWidth = width - 70;
+          const imageHeight = size ? Math.min((imageWidth * size.height) / size.width, height * 0.6) : 200;
+
+          return (
+            <TouchableOpacity 
+              activeOpacity={0.9} 
+              onPress={() => onImagePress(uri)}
+              style={[styles.carouselItem, { height: imageHeight }]}
+            >
+              <Image
+                source={{ uri }}
+                style={[styles.carouselImage, { height: imageHeight }]}
+                resizeMode="cover"
+              />
+              <View style={styles.imgCounter}>
+                <Text style={styles.counterText}>{activeIndex + 1} / {images.length}</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        }}
         keyExtractor={(uri, index) => index.toString()}
       />
       {images.length > 1 && (
@@ -100,11 +220,22 @@ export default function HomeFeed() {
   const [announcements, setAnnouncements] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [page, setPage] = useState(0);
+  const [fetchError, setFetchError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchQueryRef = useRef(searchQuery);
   const [isSearching, setIsSearching] = useState(false);
   const [selectedPost, setSelectedPost] = useState(null); 
   const [fullViewImage, setFullViewImage] = useState(null);
+  const [fullImageSize, setFullImageSize] = useState({ width, height: height * 0.8 });
   const [downloading, setDownloading] = useState(false); // State for download loading
+  // --- NEW FILTER STATES ---
+  const [filterPresident, setFilterPresident] = useState(false);
+  const [filterHR, setFilterHR] = useState(false);
+  const [selectedColleges, setSelectedColleges] = useState([]);
+  const [showCollegesModal, setShowCollegesModal] = useState(false);
 
   useEffect(() => {
     // 1. Fetch initial data on mount
@@ -119,7 +250,7 @@ export default function HomeFeed() {
         (payload) => {
           console.log('Real-time update received:', payload);
           // Re-fetch to guarantee joined profile data and precise sorting are maintained
-          fetchAnnouncements();
+          fetchAnnouncements(0, false, searchQueryRef.current);
         }
       )
       .subscribe();
@@ -130,24 +261,77 @@ export default function HomeFeed() {
     };
   }, []);
 
-  const fetchAnnouncements = async () => {
-    // Only show refreshing spinner if it's a pull-to-refresh, not a background realtime update
-    if (announcements.length === 0) setLoading(true); 
-    
-    const { data, error } = await supabase
-      .from('announcements')
-      .select(`*, profiles ( full_name, avatar_url )`)
-      .order('is_pinned', { ascending: false })
-      .order('created_at', { ascending: false });
+  const fetchAnnouncements = async (nextPage = 0, append = false, query = '') => {
+    setFetchError(null);
+    if (nextPage === 0 && announcements.length === 0) setLoading(true);
+    if (nextPage > 0) setLoadingMore(true);
 
-    if (!error) {
-      setAnnouncements(data);
-    } else {
-      console.error("Error fetching announcements:", error);
+    const start = nextPage * PAGE_SIZE;
+    const end = start + PAGE_SIZE - 1;
+    const trimmedQuery = query?.trim();
+    const searchFilter = trimmedQuery ? `%${trimmedQuery}%` : null;
+
+    try {
+      let request = supabase
+        .from('announcements')
+        .select(`*, profiles ( staff_name, avatar_url )`, { count: 'exact' })
+        .order('is_pinned', { ascending: false })
+        .order('created_at', { ascending: false });
+
+      if (searchFilter) {
+        request = request.or(
+          `title.ilike.${searchFilter},category.ilike.${searchFilter},content.ilike.${searchFilter}`
+        );
+      }
+
+      const { data, error, count } = await request.range(start, end);
+
+      if (!error) {
+        setAnnouncements(prev => append ? [...prev, ...data] : data);
+        setPage(nextPage);
+        const loadedCount = append ? announcements.length + data.length : data.length;
+        setHasMore(data.length === PAGE_SIZE && (count === null || loadedCount < count));
+      } else {
+        setFetchError('Unable to load announcements.');
+      }
+    } catch (fetchException) {
+      console.error('Fetch failed:', fetchException);
+      setFetchError(fetchException?.message || 'Connection failed. Please retry.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
     }
-    
-    setLoading(false);
-    setRefreshing(false);
+  };
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setPage(0);
+    setHasMore(true);
+    fetchAnnouncements(0, false, searchQuery);
+  };
+
+  useEffect(() => {
+    searchQueryRef.current = searchQuery;
+  }, [searchQuery]);
+
+  const handleLoadMore = () => {
+    if (loading || refreshing || loadingMore || !hasMore || fetchError) return;
+    fetchAnnouncements(page + 1, true, searchQuery);
+  };
+
+  const handleSearch = () => {
+    setPage(0);
+    setHasMore(true);
+    fetchAnnouncements(0, false, searchQuery);
+  };
+
+  const resetSearch = () => {
+    setSearchQuery('');
+    setIsSearching(false);
+    setPage(0);
+    setHasMore(true);
+    fetchAnnouncements(0, false, '');
   };
 
   // --- NEW DOWNLOAD FUNCTION ---
@@ -186,13 +370,36 @@ export default function HomeFeed() {
     }
   };
 
-  const filteredData = useMemo(() => {
-    return announcements.filter(item => {
-      const titleMatch = item.title?.toLowerCase().includes(searchQuery.toLowerCase());
-      const categoryMatch = item.category?.toLowerCase().includes(searchQuery.toLowerCase());
-      return titleMatch || categoryMatch;
+  const openFullViewImage = (uri) => {
+    setFullViewImage(uri);
+    setFullImageSize({ width, height: height * 0.8 });
+  };
+
+  useEffect(() => {
+    if (!fullViewImage) return;
+
+    Image.getSize(fullViewImage, (imgWidth, imgHeight) => {
+      const maxWidth = width;
+      const maxHeight = height * 0.85;
+      const scale = Math.min(maxWidth / imgWidth, maxHeight / imgHeight, 1);
+      setFullImageSize({ width: imgWidth * scale, height: imgHeight * scale });
+    }, (error) => {
+      console.warn('Could not get image size:', error);
+      setFullImageSize({ width, height: height * 0.8 });
     });
-  }, [announcements, searchQuery]);
+  }, [fullViewImage]);
+
+  const filteredData = useMemo(() => {
+    const selectedFilters = [];
+    if (filterPresident) selectedFilters.push('President Office');
+    if (filterHR) selectedFilters.push('HR');
+    selectedFilters.push(...selectedColleges);
+
+    return announcements.filter(item => {
+      const filterPass = selectedFilters.length === 0 || selectedFilters.includes(item.profiles?.staff_name);
+      return filterPass;
+    });
+  }, [announcements, filterPresident, filterHR, selectedColleges]);
 
   const renderItem = ({ item }) => (
     <View style={styles.postCard}>
@@ -213,11 +420,11 @@ export default function HomeFeed() {
         <Text style={styles.postExcerpt} numberOfLines={2}>{item.content}</Text>
       </TouchableOpacity>
 
-      <ImageCarousel item={item} onImagePress={(uri) => setFullViewImage(uri)} />
+      <ImageCarousel item={item} onImagePress={openFullViewImage} />
 
       <View style={styles.cardFooter}>
         <View style={styles.authorGroup}>
-           <Text style={styles.authorName}>{item.profiles?.full_name || 'JU Staff'}</Text>
+           <Text style={styles.authorName}>{item.profiles?.staff_name || 'JU Staff'}</Text>
         </View>
         <TouchableOpacity style={styles.readMoreBtn} onPress={() => setSelectedPost(item)}>
           <Text style={styles.readMoreText}>Read Full</Text>
@@ -254,8 +461,10 @@ export default function HomeFeed() {
                   style={styles.searchInput}
                   value={searchQuery}
                   onChangeText={setSearchQuery}
+                  onSubmitEditing={handleSearch}
+                  returnKeyType="search"
                 />
-                <TouchableOpacity onPress={() => {setIsSearching(false); setSearchQuery('');}}>
+                <TouchableOpacity onPress={resetSearch}>
                   <Ionicons name="close-circle" size={22} color={COLORS.textMuted} />
                 </TouchableOpacity>
               </View>
@@ -264,8 +473,46 @@ export default function HomeFeed() {
         </SafeAreaView>
       </View>
 
+      {/* FILTER BAR */}
+      <View style={styles.filterBar}>
+        <TouchableOpacity 
+          onPress={() => setFilterPresident(!filterPresident)} 
+          style={[styles.filterBtn, filterPresident && styles.filterBtnActive]}
+        >
+          <Text style={[styles.filterBtnText, filterPresident && styles.filterBtnTextActive]}>President Office</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          onPress={() => setFilterHR(!filterHR)} 
+          style={[styles.filterBtn, filterHR && styles.filterBtnActive]}
+        >
+          <Text style={[styles.filterBtnText, filterHR && styles.filterBtnTextActive]}>HR</Text>
+        </TouchableOpacity>
+        <TouchableOpacity 
+          onPress={() => setShowCollegesModal(true)} 
+          style={styles.filterBtn}
+        >
+          <Text style={styles.filterBtnText}>Colleges</Text>
+          {selectedColleges.length > 0 && (
+            <View style={styles.collegeCountBadge}>
+              <Text style={styles.collegeCountText}>{selectedColleges.length}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+      </View>
+
       {loading && announcements.length === 0 ? (
-        <ActivityIndicator size="large" color={COLORS.juBlue} style={{ marginTop: 50 }} />
+        <View style={styles.loadingBlock}>
+          <AnimatedFeedLoader />
+          <Text style={styles.loadingText}>Hold tight — fresh posts are arriving.</Text>
+        </View>
+      ) : fetchError && announcements.length === 0 ? (
+        <View style={styles.errorBlock}>
+          <Text style={styles.errorTitle}>Unable to load announcements</Text>
+     
+          <TouchableOpacity style={styles.retryBtn} onPress={fetchAnnouncements}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <FlatList
           data={filteredData}
@@ -275,15 +522,54 @@ export default function HomeFeed() {
           refreshControl={
             <RefreshControl 
               refreshing={refreshing} 
-              onRefresh={() => {
-                setRefreshing(true);
-                fetchAnnouncements();
-              }} 
+              onRefresh={handleRefresh} 
               tintColor={COLORS.juBlue} 
             />
           }
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={loadingMore ? (
+            <View style={styles.loadingMoreBlock}>
+              <ActivityIndicator size="small" color={COLORS.juBlue} />
+              <Text style={styles.loadingMoreText}>Loading more...</Text>
+            </View>
+          ) : null}
         />
       )}
+
+      {/* COLLEGES SELECTION MODAL */}
+      <Modal visible={showCollegesModal} animationType="slide" presentationStyle="pageSheet">
+        <SafeAreaView style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Colleges</Text>
+            <TouchableOpacity onPress={() => setShowCollegesModal(false)}>
+              <Ionicons name="close" size={24} color={COLORS.textMain} />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={collegesList}
+            renderItem={({ item }) => (
+              <TouchableOpacity 
+                onPress={() => {
+                  if (selectedColleges.includes(item)) {
+                    setSelectedColleges(selectedColleges.filter(c => c !== item));
+                  } else {
+                    setSelectedColleges([...selectedColleges, item]);
+                  }
+                }} 
+                style={styles.collegeItem}
+              >
+                <Text style={[styles.collegeText, selectedColleges.includes(item) && styles.collegeTextSelected]}>{item}</Text>
+                {selectedColleges.includes(item) && <Ionicons name="checkmark" size={20} color={COLORS.juBlue} />}
+              </TouchableOpacity>
+            )}
+            keyExtractor={(item) => item}
+          />
+          <TouchableOpacity onPress={() => setShowCollegesModal(false)} style={styles.modalDoneBtn}>
+            <Text style={styles.modalDoneText}>Done</Text>
+          </TouchableOpacity>
+        </SafeAreaView>
+      </Modal>
 
       {/* --- UPDATED FULL IMAGE MODAL WITH ZOOM & DOWNLOAD --- */}
       <Modal visible={!!fullViewImage} transparent={true} animationType="fade">
@@ -307,15 +593,15 @@ export default function HomeFeed() {
           <View style={styles.zoomContainer}>
             <ImageZoom 
                 cropWidth={width}
-                cropHeight={height} 
-                imageWidth={width}
-                imageHeight={height * 0.8} // Adjust image height relative to screen
+                cropHeight={height}
+                imageWidth={fullImageSize.width}
+                imageHeight={fullImageSize.height}
                 minScale={1}
                 maxScale={3}
                 enableSwipeDown={true}
                 onSwipeDown={() => setFullViewImage(null)} // Close on swipe down
             >
-              <Image source={{ uri: fullViewImage }} style={styles.fullImage} resizeMode="contain" />
+              <Image source={{ uri: fullViewImage }} style={[styles.fullImage, { width: fullImageSize.width, height: fullImageSize.height }]} resizeMode="contain" />
             </ImageZoom>
           </View>
         </View>
@@ -340,7 +626,7 @@ export default function HomeFeed() {
               <Text style={styles.detailContent}>{selectedPost.content}</Text>
               <View style={styles.authorCard}>
                 <Text style={styles.authorLabel}>PUBLISHED BY</Text>
-                <Text style={styles.authorNameLarge}>{selectedPost.profiles?.full_name || 'JU Staff'}</Text>
+                <Text style={styles.authorNameLarge}>{selectedPost.profiles?.staff_name || 'JU Staff'}</Text>
               </View>
             </View>
           </ScrollView>
@@ -426,5 +712,38 @@ const styles = StyleSheet.create({
   detailContent: { fontSize: 16, color: COLORS.textMain, lineHeight: 26, marginTop: 20 },
   authorCard: { marginTop: 30, padding: 20, backgroundColor: COLORS.bgLight, borderRadius: 12 },
   authorLabel: { fontSize: 10, color: COLORS.textMuted, fontWeight: 'bold', letterSpacing: 1 },
-  authorNameLarge: { fontSize: 18, fontWeight: '800', color: COLORS.juBlue, marginTop: 4 }    
+  authorNameLarge: { fontSize: 18, fontWeight: '800', color: COLORS.juBlue, marginTop: 4 },
+
+  // --- NEW FILTER STYLES ---
+  filterBar: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 15, paddingVertical: 10, backgroundColor: COLORS.white, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  filterBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: COLORS.juBlue, backgroundColor: COLORS.white, flexDirection: 'row', alignItems: 'center' },
+  filterBtnActive: { backgroundColor: COLORS.juBlue },
+  filterBtnText: { fontSize: 12, fontWeight: '600', color: COLORS.juBlue },
+  filterBtnTextActive: { color: COLORS.white },
+  collegeCountBadge: { backgroundColor: COLORS.juOrange, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2, marginLeft: 5 },
+  collegeCountText: { color: COLORS.white, fontSize: 10, fontWeight: 'bold' },
+
+  loadingBlock: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 40 },
+  loaderWrapper: { alignItems: 'center' },
+  loaderCircles: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', marginBottom: 20 },
+  loaderDot: { width: 16, height: 16, borderRadius: 12, backgroundColor: COLORS.juBlue, marginHorizontal: 8 },
+  loadingTitle: { fontSize: 16, fontWeight: '800', color: COLORS.juBlue, marginBottom: 8 },
+  loadingText: { marginTop: 8, fontSize: 13, color: COLORS.textMuted },
+  errorBlock: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 25, paddingTop: 40 },
+  errorTitle: { fontSize: 18, fontWeight: '800', color: COLORS.juOrange, marginBottom: 10 },
+  errorMessage: { textAlign: 'center', fontSize: 14, color: COLORS.textMain, marginBottom: 20, lineHeight: 20 },
+  retryBtn: { backgroundColor: COLORS.juBlue, paddingHorizontal: 28, paddingVertical: 12, borderRadius: 25 },
+  retryText: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
+  loadingMoreBlock: { paddingVertical: 20, alignItems: 'center', justifyContent: 'center' },
+  loadingMoreText: { marginTop: 8, fontSize: 12, color: COLORS.textMuted },
+
+  // --- MODAL STYLES ---
+  modalContainer: { flex: 1, backgroundColor: COLORS.white },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  modalTitle: { fontSize: 20, fontWeight: '800', color: COLORS.textMain },
+  collegeItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 15, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  collegeText: { fontSize: 16, color: COLORS.textMain },
+  collegeTextSelected: { color: COLORS.juBlue, fontWeight: '600' },
+  modalDoneBtn: { backgroundColor: COLORS.juBlue, padding: 15, margin: 20, borderRadius: 10, alignItems: 'center' },
+  modalDoneText: { color: COLORS.white, fontSize: 16, fontWeight: '600' }
 });
