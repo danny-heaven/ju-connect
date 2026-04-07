@@ -3,7 +3,7 @@ import {
   Text, View, TouchableOpacity, StyleSheet, Dimensions, 
   StatusBar, FlatList, Image, RefreshControl, 
   ActivityIndicator, ScrollView, TextInput, Modal, SafeAreaView, Animated,
-  Alert 
+  Alert, Linking 
 } from 'react-native';
 import { supabase } from '../../app/supa/supabase-client';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -101,7 +101,7 @@ const AnimatedFeedLoader = () => {
         ))}
       </View>
       <Text style={styles.loadingTitle}>Fetching Announcements</Text>
-      <Text style={styles.loadingText}>Syncing with campus servers...</Text>
+      <Text style={styles.loadingText}>Syncing with servers...</Text>
     </View>
   );
 };
@@ -170,6 +170,74 @@ const ImageCarousel = ({ item, onImagePress }) => {
         </View>
       )}
     </View>
+  );
+};
+
+const contentLinkRegex = /(https?:\/\/[^\s]+|www\.[^\s]+)/g;
+
+const openAnnouncementLink = async (text) => {
+  try {
+    const trimmed = text.trim();
+    let url = trimmed;
+
+    if (trimmed.startsWith('www.')) {
+      url = `https://${trimmed}`;
+    }
+
+    const supported = await Linking.canOpenURL(url);
+    if (!supported) throw new Error('Unsupported URL');
+    await Linking.openURL(url);
+  } catch (error) {
+    Alert.alert('Unable to open link', 'Please check the URL and try again.');
+  }
+};
+
+const renderContentWithLinks = (content) => {
+  if (!content) return null;
+
+  const segments = [];
+  let lastIndex = 0;
+  const matches = [...content.matchAll(contentLinkRegex)];
+
+  if (matches.length === 0) {
+    return (
+      <Text style={styles.detailContent} selectable>
+        {content}
+      </Text>
+    );
+  }
+
+  for (const match of matches) {
+    const matchText = match[0];
+    const index = match.index ?? 0;
+    if (index > lastIndex) {
+      segments.push({ text: content.slice(lastIndex, index), isLink: false });
+    }
+    segments.push({ text: matchText, isLink: true });
+    lastIndex = index + matchText.length;
+  }
+
+  if (lastIndex < content.length) {
+    segments.push({ text: content.slice(lastIndex), isLink: false });
+  }
+
+  return (
+    <Text style={styles.detailContent} selectable>
+      {segments.map((segment, index) => (
+        segment.isLink ? (
+          <Text
+            key={`link-${index}`}
+            style={styles.linkText}
+            selectable={false}
+            onPress={() => openAnnouncementLink(segment.text)}
+          >
+            {segment.text}
+          </Text>
+        ) : (
+          <Text key={`text-${index}`}>{segment.text}</Text>
+        )
+      ))}
+    </Text>
   );
 };
 
@@ -580,8 +648,8 @@ export default function HomeFeed() {
                 
                 <ImageCarousel item={selectedPost} onImagePress={(uri) => setFullViewImage(uri)} />
 
-                <Text style={styles.detailContent}>{selectedPost.content}</Text>
-                
+                {renderContentWithLinks(selectedPost.content)}
+
                 <View style={styles.authorCard}>
                   <View style={[styles.avatarMini, {width: 40, height: 40, borderRadius: 20}]}>
                      <Text style={[styles.avatarLetter, {fontSize: 18}]}>{(selectedPost.profiles?.staff_name || 'J')[0]}</Text>
@@ -687,6 +755,7 @@ const styles = StyleSheet.create({
   detailTitle: { fontSize: 28, fontWeight: '900', color: COLORS.textMain, marginBottom: 12, lineHeight: 34 },
   detailDate: { fontSize: 14, color: COLORS.textMuted, marginBottom: 24, fontWeight: '600' },
   detailContent: { fontSize: 17, color: COLORS.textMain, lineHeight: 28, marginTop: 24 },
+  linkText: { color: '#2563EB', textDecorationLine: 'underline' },
   authorCard: { marginTop: 40, padding: 20, backgroundColor: '#F8FAFC', borderRadius: 20, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
   authorLabel: { fontSize: 11, color: COLORS.textMuted, fontWeight: '800', letterSpacing: 1 },
   authorNameLarge: { fontSize: 18, fontWeight: '900', color: COLORS.textMain, marginTop: 2 },
